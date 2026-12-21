@@ -44,12 +44,23 @@ CURRENCY_MARKERS = re.compile(
     rb"(?i)coin|coins|gold|gem|gems|diamond|diamonds|wallet|balance|currency|"
     rb"soft.?currency|hard.?currency|cash|money"
 )
-SYMBOL_MARKERS = re.compile(
-    rb"(?i)\b(?:[A-Za-z_][A-Za-z0-9_]*(?:Coin|Coins|Gem|Gems|Diamond|"
-    rb"Diamonds|Currency|Wallet|Inventory|PlayerData|SaveData|SaveGame|"
-    rb"Economy|Balance)[A-Za-z0-9_]*|(?:Coin|Gem|Diamond|Currency|Wallet|"
-    rb"Inventory|PlayerData|SaveData|SaveGame|Economy|Balance)\w*)\b"
-)
+SYMBOL_MARKERS = re.compile(rb"[A-Za-z_][A-Za-z0-9_]{3,}")
+GENERIC_SYMBOLS = {
+    "balance", "currency", "management", "message", "ageMax",
+    "inventoryUnityEngine", "vectorImageManager",
+}
+
+def _symbol_category(symbol):
+    name = symbol.lower().replace("_", "")
+    if any(term in name for term in ("coin", "gem", "diamond", "gold", "wallet")):
+        return "واحد پولی (سکه/الماس)"
+    if any(term in name for term in ("inventory", "item", "consumable", "collectible")):
+        return "موجودی و آیتم‌ها"
+    if any(term in name for term in ("save", "load", "persist", "playerdata", "userdata", "profile")):
+        return "ذخیره و پروفایل"
+    if any(term in name for term in ("economy", "currency", "purchase", "reward", "shop")):
+        return "اقتصاد، خرید و پاداش"
+    return None
 
 STORAGE_CONTEXT_TERMS = re.compile(
     rb"(?i)(?:PlayerPrefs|persistentDataPath|temporaryCachePath|"
@@ -146,9 +157,15 @@ def _inspect_archive(apk):
             if likely_binary or text_file:
                 for match in SYMBOL_MARKERS.finditer(data):
                     symbol = match.group(0).decode("ascii", errors="ignore")
-                    if symbol and len(symbol_evidence) < 40:
-                        symbol_evidence.append({"file": info.filename, "symbol": symbol[:100]})
-                    if len(symbol_evidence) >= 40:
+                    category = _symbol_category(symbol)
+                    if (category and symbol not in GENERIC_SYMBOLS
+                            and len(symbol_evidence) < 80):
+                        symbol_evidence.append({
+                            "file": info.filename,
+                            "symbol": symbol[:100],
+                            "category": category,
+                        })
+                    if len(symbol_evidence) >= 80:
                         break
                 for match in STORAGE_CONTEXT_TERMS.finditer(data):
                     left = max(0, match.start() - 90)
@@ -170,7 +187,7 @@ def _inspect_archive(apk):
                         currency_contexts.append({"file": info.filename, "text": snippet[:180]})
                     if len(currency_contexts) >= 35:
                         break
-            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35 and len(storage_contexts) >= 30 and len(symbol_evidence) >= 40:
+            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35 and len(storage_contexts) >= 30 and len(symbol_evidence) >= 80:
                 break
         persistence_evidence = _persistence_evidence(zf, infos)
     return {
