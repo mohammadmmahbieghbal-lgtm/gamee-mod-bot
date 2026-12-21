@@ -31,12 +31,56 @@ CURRENCY_CONTEXT_TERMS = re.compile(
     rb"\xd8\xb3\xda\xa9\xd9\x87|\xd9\xbe\xd9\x88\xd9\x84)"
 )
 
+PERSISTENCE_MARKERS = {
+    "Unity persistentDataPath": re.compile(rb"(?i)persistentDataPath|Application\\.persistentDataPath"),
+    "Unity PlayerPrefs": re.compile(rb"(?i)PlayerPrefs|PlayerPrefsX"),
+    "Save/load system": re.compile(rb"(?i)SaveGame|SavedGame|SaveData|LoadGame|EasySave|\\bES3\\b"),
+    "Android preferences": re.compile(rb"(?i)SharedPreferences|shared_prefs"),
+    "Database": re.compile(rb"(?i)SQLite|sqlite|\\.db\\b|\\.sqlite\\b"),
+    "Serialization": re.compile(rb"(?i)BinaryFormatter|JSONUtility|JsonConvert|protobuf|MessagePack"),
+    "Player profile": re.compile(rb"(?i)PlayerData|UserData|ProfileData|PlayerProfile"),
+}
+CURRENCY_MARKERS = re.compile(
+    rb"(?i)coin|coins|gold|gem|gems|diamond|diamonds|wallet|balance|currency|"
+    rb"soft.?currency|hard.?currency|cash|money"
+)
+
 STORAGE_CONTEXT_TERMS = re.compile(
     rb"(?i)(?:PlayerPrefs|persistentDataPath|temporaryCachePath|"
     rb"SaveData|PlayerData|UserData|save.?game|load.?game|"
     rb"Application\.persistentDataPath|ES3|EasySave|"
     rb"SQLite|sqlite|SharedPreferences|BinaryFormatter)"
 )
+
+def _persistence_evidence(zf, infos):
+    """Collect read-only persistence/currency clues by APK entry; not runtime save data."""
+    results = []
+    for info in infos:
+        if info.is_dir() or info.file_size <= 0 or info.file_size > BINARY_SCAN_LIMIT:
+            continue
+        name = info.filename.lower()
+        if not (
+            any(term in name for term in UNITY_MARKERS)
+            or name.endswith((".assets", ".asset", ".bytes", ".dat", ".json", ".xml", ".txt"))
+        ):
+            continue
+        try:
+            data = zf.read(info)
+        except Exception:
+            continue
+        found = [label for label, pattern in PERSISTENCE_MARKERS.items() if pattern.search(data)]
+        currency = bool(CURRENCY_MARKERS.search(data))
+        if found or currency:
+            score = len(found) * 2 + (3 if currency else 0)
+            results.append({
+                "file": info.filename,
+                "score": score,
+                "markers": found,
+                "currency_terms": currency,
+            })
+    results.sort(key=lambda item: (-item["score"], item["file"]))
+    return results[:20]
+
 
 def _inspect_archive(apk):
     with ZipFile(apk) as zf:
@@ -125,6 +169,7 @@ def _inspect_archive(apk):
         "binary_hits": binary_hits[:15],
         "currency_contexts": currency_contexts,
         "storage_contexts": storage_contexts,
+        "persistence_evidence": _persistence_evidence(zf, infos),
     }
 
 def inspect_apk(path):
@@ -207,6 +252,12 @@ def format_report(report):
         lines.append("\nنمونه رشته‌های قابل‌خواندن اطراف واژه‌های مرتبط:")
         for item in report["currency_contexts"][:12]:
             lines.append("• " + item["file"][:75] + " — " + item["text"][:140])
+    if report.get("persistence_evidence"):
+        lines.append("\\nسرنخ‌های اولویت‌بندی‌شده ذخیره‌سازی (فقط رشته‌ها و نام فایل‌ها):")
+        for item in report["persistence_evidence"][:12]:
+            markers = ", ".join(item["markers"]) if item["markers"] else "بدون نشانگر ذخیره‌سازی"
+            currency = "؛ واژه پولی هم دیده شد" if item["currency_terms"] else ""
+            lines.append(f"• امتیاز {item['score']} — {item['file'][:90]} — {markers}{currency}")
     if report.get("storage_contexts"):
         lines.append("\\nسرنخ‌های ذخیره‌سازی محلی (نیازمند بررسی بیشتر):")
         for item in report["storage_contexts"][:15]:
