@@ -32,11 +32,28 @@ def api(method, payload=None):
     return data.get("data", {})
 
 def send(chat_id, text, keypad=None):
-    body = {"chat_id": str(chat_id), "text": text}
-    if keypad:
-        body["chat_keypad"] = keypad
-        body["chat_keypad_type"] = "New"
-    api("sendMessage", body)
+    # Rubika limits each message to 5000 characters and 128 lines.
+    # Keep a safety margin and attach the keypad only to the final part.
+    max_chars, max_lines = 4500, 110
+    parts = []
+    current = ""
+    for line in str(text).splitlines() or [""]:
+        pieces = [line[i:i + max_chars] for i in range(0, len(line), max_chars)] or [""]
+        for piece in pieces:
+            candidate = piece if not current else current + "\\n" + piece
+            if current and (len(candidate) > max_chars or current.count("\\n") + 1 >= max_lines):
+                parts.append(current)
+                current = piece
+            else:
+                current = candidate
+    if current or not parts:
+        parts.append(current)
+    for index, part in enumerate(parts):
+        body = {"chat_id": str(chat_id), "text": part}
+        if keypad and index == len(parts) - 1:
+            body["chat_keypad"] = keypad
+            body["chat_keypad_type"] = "New"
+        api("sendMessage", body)
 
 def keyboard(rows):
     return {"rows": [{"buttons": [{"id": key, "type": "Simple", "button_text": label} for label, key in row]} for row in rows]}
