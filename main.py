@@ -135,18 +135,33 @@ def handle_file(chat_id, message):
             list(file_info.keys()) if isinstance(file_info, dict) else type(file_info).__name__,
             file_id[-6:],
         )
-        response = requests.get(download_url, stream=True, timeout=60)
-        if "application/json" in response.headers.get("content-type", "").lower():
-            body_preview = response.raw.read(1200, decode_content=True).decode("utf-8", errors="replace")
-            logging.error(
-                "Rubika file URL returned JSON: status=%s body=%s",
-                response.status_code, body_preview[:1000]
-            )
-            raise RuntimeError(
-                "سرور دانلود روبیکا به‌جای فایل، پاسخ JSON داد. "
-                "لطفاً متن خطای Console در Wispbyte را برای بررسی بفرست."
-            )
-        response.raise_for_status()
+        response = None
+        json_error = None
+        for attempt in range(1, 4):
+            candidate = requests.get(download_url, stream=True, timeout=60)
+            content_type = candidate.headers.get("content-type", "").lower()
+            if "application/json" in content_type:
+                body_preview = candidate.raw.read(1200, decode_content=True).decode("utf-8", errors="replace")
+                candidate.close()
+                json_error = body_preview[:1000]
+                logging.warning(
+                    "Rubika file download returned JSON (attempt %s/3): http=%s body=%s",
+                    attempt, candidate.status_code, json_error
+                )
+                if attempt < 3:
+                    time.sleep(attempt * 2)
+                    continue
+                raise RuntimeError(
+                    "سرور دانلود روبیکا سه بار پاسخ SERVER_ERROR داد. "
+                    "این خطا از سرور دانلود روبیکاست، نه از ZIP شما. "
+                    "کمی بعد دوباره فایل را ارسال کن؛ اگر تکرار شد باید از مسیر جایگزین دریافت فایل استفاده کنیم."
+                )
+            candidate.raise_for_status()
+            response = candidate
+            break
+
+        if response is None:
+            raise RuntimeError("دانلود فایل از روبیکا انجام نشد.")
         declared_size = int(response.headers.get("content-length") or 0)
         is_zip_name = str(file_name).lower().endswith(".zip")
         max_download = MAX_ZIP_TOTAL if is_zip_name else MAX_APK_BYTES
