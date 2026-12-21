@@ -44,6 +44,12 @@ CURRENCY_MARKERS = re.compile(
     rb"(?i)coin|coins|gold|gem|gems|diamond|diamonds|wallet|balance|currency|"
     rb"soft.?currency|hard.?currency|cash|money"
 )
+SYMBOL_MARKERS = re.compile(
+    rb"(?i)\\b(?:[A-Za-z_][A-Za-z0-9_]*(?:Coin|Coins|Gem|Gems|Diamond|"
+    rb"Diamonds|Currency|Wallet|Inventory|PlayerData|SaveData|SaveGame|"
+    rb"Economy|Balance)[A-Za-z0-9_]*|(?:Coin|Gem|Diamond|Currency|Wallet|"
+    rb"Inventory|PlayerData|SaveData|SaveGame|Economy|Balance)\\w*)\\b"
+)
 
 STORAGE_CONTEXT_TERMS = re.compile(
     rb"(?i)(?:PlayerPrefs|persistentDataPath|temporaryCachePath|"
@@ -108,6 +114,7 @@ def _inspect_archive(apk):
         binary_hits = []
         currency_contexts = []
         storage_contexts = []
+        symbol_evidence = []
         scanned_total = 0
         for info in infos:
             if info.is_dir() or info.file_size <= 0:
@@ -137,6 +144,12 @@ def _inspect_archive(apk):
                 (string_hits if text_file else binary_hits).append(info.filename)
 
             if likely_binary or text_file:
+                for match in SYMBOL_MARKERS.finditer(data):
+                    symbol = match.group(0).decode("ascii", errors="ignore")
+                    if symbol and len(symbol_evidence) < 40:
+                        symbol_evidence.append({"file": info.filename, "symbol": symbol[:100]})
+                    if len(symbol_evidence) >= 40:
+                        break
                 for match in STORAGE_CONTEXT_TERMS.finditer(data):
                     left = max(0, match.start() - 90)
                     right = min(len(data), match.end() + 110)
@@ -157,8 +170,9 @@ def _inspect_archive(apk):
                         currency_contexts.append({"file": info.filename, "text": snippet[:180]})
                     if len(currency_contexts) >= 35:
                         break
-            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35 and len(storage_contexts) >= 30:
+            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35 and len(storage_contexts) >= 30 and len(symbol_evidence) >= 40:
                 break
+        persistence_evidence = _persistence_evidence(zf, infos)
     return {
         "size": apk.stat().st_size,
         "entries": len(names),
@@ -169,7 +183,8 @@ def _inspect_archive(apk):
         "binary_hits": binary_hits[:15],
         "currency_contexts": currency_contexts,
         "storage_contexts": storage_contexts,
-        "persistence_evidence": _persistence_evidence(zf, infos),
+        "persistence_evidence": persistence_evidence,
+        "symbol_evidence": symbol_evidence,
     }
 
 def inspect_apk(path):
@@ -262,6 +277,17 @@ def format_report(report):
         lines.append("\\nسرنخ‌های ذخیره‌سازی محلی (نیازمند بررسی بیشتر):")
         for item in report["storage_contexts"][:15]:
             lines.append("• " + item["file"][:75] + " — " + item["text"][:150])
+    if report.get("symbol_evidence"):
+        lines.append("\\nنام‌های احتمالی کلاس‌ها/سیستم‌های بازی (صرفاً سرنخ):")
+        seen_symbols = set()
+        for item in report["symbol_evidence"]:
+            key = (item["file"], item["symbol"])
+            if key in seen_symbols:
+                continue
+            seen_symbols.add(key)
+            lines.append("• " + item["file"][:70] + " — " + item["symbol"][:90])
+            if len(seen_symbols) >= 20:
+                break
     if not report["string_hits"] and not report["binary_hits"]:
         lines.append("\nدر محدوده اسکن‌شده واژه‌ای مرتبط با پول/سکه پیدا نشد.")
     lines.append(
