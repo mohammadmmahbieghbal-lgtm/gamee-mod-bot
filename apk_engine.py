@@ -31,6 +31,13 @@ CURRENCY_CONTEXT_TERMS = re.compile(
     rb"\xd8\xb3\xda\xa9\xd9\x87|\xd9\xbe\xd9\x88\xd9\x84)"
 )
 
+STORAGE_CONTEXT_TERMS = re.compile(
+    rb"(?i)(?:PlayerPrefs|persistentDataPath|temporaryCachePath|"
+    rb"SaveData|PlayerData|UserData|save.?game|load.?game|"
+    rb"Application\\.persistentDataPath|ES3|EasySave|"
+    rb"SQLite|sqlite|SharedPreferences|BinaryFormatter)"
+)
+
 def _inspect_archive(apk):
     with ZipFile(apk) as zf:
         infos = zf.infolist()
@@ -85,6 +92,16 @@ def _inspect_archive(apk):
                 (string_hits if text_file else binary_hits).append(info.filename)
 
             if likely_binary or text_file:
+                for match in STORAGE_CONTEXT_TERMS.finditer(data):
+                    left = max(0, match.start() - 90)
+                    right = min(len(data), match.end() + 110)
+                    raw = data[left:right]
+                    snippet = "".join(chr(b) if 32 <= b < 127 else " " for b in raw)
+                    snippet = " ".join(snippet.split())
+                    if snippet and len(storage_contexts) < 30:
+                        storage_contexts.append({"file": info.filename, "text": snippet[:200]})
+                    if len(storage_contexts) >= 30:
+                        break
                 for match in CURRENCY_CONTEXT_TERMS.finditer(data):
                     left = max(0, match.start() - 70)
                     right = min(len(data), match.end() + 90)
@@ -105,7 +122,7 @@ def _inspect_archive(apk):
         "config_files": config_files,
         "string_hits": string_hits[:15],
         "binary_hits": binary_hits[:15],
-        "currency_contexts": currency_contexts,
+        "currency_contexts": currency_contexts,\n        "storage_contexts": storage_contexts,
     }
 
 def inspect_apk(path):
@@ -188,6 +205,10 @@ def format_report(report):
         lines.append("\nنمونه رشته‌های قابل‌خواندن اطراف واژه‌های مرتبط:")
         for item in report["currency_contexts"][:12]:
             lines.append("• " + item["file"][:75] + " — " + item["text"][:140])
+    if report.get("storage_contexts"):
+        lines.append("\\nسرنخ‌های ذخیره‌سازی محلی (نیازمند بررسی بیشتر):")
+        for item in report["storage_contexts"][:15]:
+            lines.append("• " + item["file"][:75] + " — " + item["text"][:150])
     if not report["string_hits"] and not report["binary_hits"]:
         lines.append("\nدر محدوده اسکن‌شده واژه‌ای مرتبط با پول/سکه پیدا نشد.")
     lines.append(
