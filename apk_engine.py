@@ -295,16 +295,16 @@ def format_report(report):
         for item in report["storage_contexts"][:15]:
             lines.append("• " + item["file"][:75] + " — " + item["text"][:150])
     if report.get("symbol_evidence"):
-        lines.append("\\nنام‌های احتمالی کلاس‌ها/سیستم‌های بازی (صرفاً سرنخ):")
-        seen_symbols = set()
+        lines.append("\\nنام‌های مرتبط، دسته‌بندی‌شده (صرفاً سرنخ):")
+        groups = {}
         for item in report["symbol_evidence"]:
-            key = (item["file"], item["symbol"])
-            if key in seen_symbols:
-                continue
-            seen_symbols.add(key)
-            lines.append("• " + item["file"][:70] + " — " + item["symbol"][:90])
-            if len(seen_symbols) >= 20:
-                break
+            groups.setdefault(item["category"], [])
+            if item["symbol"] not in [entry["symbol"] for entry in groups[item["category"]]]:
+                groups[item["category"]].append(item)
+        for category, items in groups.items():
+            lines.append("  " + category + ":")
+            for item in items[:8]:
+                lines.append("• " + item["symbol"][:90] + " — " + item["file"][:65])
     if not report["string_hits"] and not report["binary_hits"]:
         lines.append("\nدر محدوده اسکن‌شده واژه‌ای مرتبط با پول/سکه پیدا نشد.")
     lines.append(
