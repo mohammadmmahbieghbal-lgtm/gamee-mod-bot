@@ -97,16 +97,38 @@ def handle_callback(chat_id, callback_id):
         send(chat_id, "سفارش‌های دریافتی:\n" + ("\n".join(lines) if lines else "سفارش آماده بررسی وجود ندارد."), admin_menu())
 
 def parse_update(update):
-    typ = update.get("type") or update.get("update_type"); msg = update.get("new_message") or update.get("message") or {}
-    if typ == "NewMessage" or msg:
-        chat_id = msg.get("chat_id") or (msg.get("chat", {}) or {}).get("chat_id")
-        if not chat_id: return
+    """Parse Rubika Bot API updates (chat_id is on the Update object)."""
+    typ = update.get("type") or update.get("update_type")
+
+    if typ == "NewMessage":
+        msg = update.get("new_message") or {}
+        chat_id = update.get("chat_id")
+        if not chat_id:
+            logging.warning("NewMessage update has no chat_id")
+            return
+
         txt = msg.get("text", "")
-        if txt: handle_text(chat_id, txt)
-        elif msg.get("file") or msg.get("document") or msg.get("file_id"): handle_file(chat_id, msg)
-    elif typ == "inline_message" or update.get("inline_message"):
-        im = update.get("inline_message") or {}; chat_id = im.get("chat_id"); data = im.get("data") or im.get("button_id")
-        if chat_id and data: handle_callback(chat_id, data)
+        if txt:
+            handle_text(chat_id, txt)
+        elif msg.get("file") or msg.get("document") or msg.get("file_id"):
+            handle_file(chat_id, msg)
+        else:
+            logging.info("Received a non-text message")
+        return
+
+    # Rubika sends keypad/inline button interactions as ReceiveQuery.
+    if typ == "ReceiveQuery":
+        im = update.get("inline_message") or {}
+        chat_id = update.get("chat_id") or im.get("chat_id")
+        aux_data = im.get("aux_data") or {}
+        button_id = aux_data.get("button_id") or im.get("button_id") or im.get("data")
+        if chat_id and button_id:
+            handle_callback(chat_id, button_id)
+        else:
+            logging.warning("ReceiveQuery update is missing chat_id or button_id")
+        return
+
+    logging.debug("Ignoring unsupported update type: %s", typ)
 
 def run():
     logging.info("Gamee Mod starting...")
