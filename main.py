@@ -87,15 +87,81 @@ def handle_text(chat_id, text):
             send(chat_id, "پیامت برای پشتیبانی ارسال شد. ✅", main_menu()); state["waiting"].pop(cid, None); save(); return
     send(chat_id, "از منوی زیر استفاده کن.", main_menu())
 
+def find_nested_value(obj, wanted_keys):
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key in wanted_keys and isinstance(value, str) and value:
+                return value
+        for value in obj.values():
+            found = find_nested_value(value, wanted_keys)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for value in obj:
+            found = find_nested_value(value, wanted_keys)
+            if found:
+                return found
+    return None
+
 def handle_file(chat_id, message):
-    cid = str(chat_id); waiting = state["waiting"].get(cid)
+    from apk_engine import inspect_apk, format_report, MAX_APK_BYTES
+
+    cid = str(chat_id)
+    waiting = state["waiting"].get(cid)
     if not waiting or waiting.get("step") != "file":
-        send(chat_id, "برای ارسال فایل، ابتدا یک سفارش جدید ثبت کن.", main_menu()); return
-    oid = waiting["order"]; order = state["orders"][oid]
-    order["status"] = "file_received"; order["incoming_message"] = message
-    state["waiting"].pop(cid, None); save()
-    send(chat_id, f"فایل سفارش #{oid} دریافت شد. ✅\nدر صف بررسی مدیر قرار گرفت.", main_menu())
-    if ADMIN_ID: send(ADMIN_ID, f"فایل جدید برای سفارش #{oid} از کاربر {cid} دریافت شد.\nبرای بررسی، پنل /admin را باز کن.")
+        send(chat_id, "برای ارسال فایل، ابتدا یک سفارش جدید ثبت کن.", main_menu())
+        return
+
+    oid = waiting["order"]
+    order = state["orders"][oid]
+    file_id = find_nested_value(message, {"file_id"})
+    file_name = find_nested_value(message, {"file_name", "name"}) or "game.apk"
+
+    if not file_id:
+        send(chat_id, "شناسه فایل از پیام دریافت نشد. لطفاً APK را دوباره به‌صورت Document بفرست.")
+        logging.warning("File message did not contain file_id; keys=%s", list(message.keys()))
+        return
+
+    try:
+        file_info = api("getFile", {"file_id": file_id})
+        download_url = find_nested_value(file_info, {"download_url"})
+        if not download_url or not download_url.startswith("https://"):
+            raise RuntimeError("Rubika did not return a valid HTTPS download URL.")
+
+        response = requests.get(download_url, stream=True, timeout=60)
+        response.raise_for_status()
+        declared_size = int(response.headers.get("content-length") or 0)
+        if declared_size and declared_size > MAX_APK_BYTES:
+            raise ValueError("حجم فایل بیشتر از 100 مگابایت است.")
+
+        upload_dir = DATA / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        apk_path = upload_dir / f"order-{oid}.apk"
+        total = 0
+        with apk_path.open("wb") as out:
+            for chunk in response.iter_content(chunk_size=1024 * 256):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_APK_BYTES:
+                    out.close()
+                    apk_path.unlink(missing_ok=True)
+                    raise ValueError("حجم فایل بیشتر از 100 مگابایت است.")
+                out.write(chunk)
+
+        report = inspect_apk(apk_path)
+        order["status"] = "apk_inspected"
+        order["apk_name"] = Path(file_name).name
+        order["apk_path"] = str(apk_path)
+        order["apk_report"] = report
+        state["waiting"].pop(cid, None)
+        save()
+        send(chat_id, format_report(report), main_menu())
+        if ADMIN_ID:
+            send(ADMIN_ID, f"سفارش #{oid} از کاربر {cid} اسکن شد.\nنام فایل: {Path(file_name).name}\nوضعیت: بررسی اولیه انجام شد.")
+    except Exception as exc:
+        logging.exception("APK download/inspection failed for order %s", oid)
+        send(chat_id, f"بررسی فایل انجام نشد: {str(exc)[:250]}\nلطفاً فایل APK معتبر را دوباره بفرست.")
 
 def handle_callback(chat_id, callback_id):
     cid, key = str(chat_id), str(callback_id)
