@@ -28,7 +28,7 @@ CURRENCY_CONTEXT_TERMS = re.compile(
     rb"(?i)(?:soft.?currency|hard.?currency|coin(?:s)?|gold|gem(?:s)?|"
     rb"cash|money|currency|wallet|balance|diamond(?:s)?|"
     rb"player.?data|user.?data|save.?data|"
-    rb"\\xd8\\xb3\\xda\\xa9\\xd9\\x87|\\xd9\\xbe\\xd9\\x88\\xd9\x84)"
+    rb"\xd8\xb3\xda\xa9\xd9\x87|\xd9\xbe\xd9\x88\xd9\x84)"
 )
 
 def _inspect_archive(apk):
