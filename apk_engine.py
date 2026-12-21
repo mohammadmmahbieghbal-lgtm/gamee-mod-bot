@@ -45,10 +45,10 @@ CURRENCY_MARKERS = re.compile(
     rb"soft.?currency|hard.?currency|cash|money"
 )
 SYMBOL_MARKERS = re.compile(
-    rb"(?i)\\b(?:[A-Za-z_][A-Za-z0-9_]*(?:Coin|Coins|Gem|Gems|Diamond|"
+    rb"(?i)\b(?:[A-Za-z_][A-Za-z0-9_]*(?:Coin|Coins|Gem|Gems|Diamond|"
     rb"Diamonds|Currency|Wallet|Inventory|PlayerData|SaveData|SaveGame|"
     rb"Economy|Balance)[A-Za-z0-9_]*|(?:Coin|Gem|Diamond|Currency|Wallet|"
-    rb"Inventory|PlayerData|SaveData|SaveGame|Economy|Balance)\\w*)\\b"
+    rb"Inventory|PlayerData|SaveData|SaveGame|Economy|Balance)\w*)\b"
 )
 
 STORAGE_CONTEXT_TERMS = re.compile(
