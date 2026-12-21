@@ -104,7 +104,7 @@ def find_nested_value(obj, wanted_keys):
     return None
 
 def handle_file(chat_id, message):
-    from apk_engine import inspect_apk, format_report, MAX_APK_BYTES
+    from apk_engine import inspect_apk, format_report, MAX_APK_BYTES, MAX_ZIP_TOTAL
 
     cid = str(chat_id)
     waiting = state["waiting"].get(cid)
@@ -131,24 +131,42 @@ def handle_file(chat_id, message):
         response = requests.get(download_url, stream=True, timeout=60)
         response.raise_for_status()
         declared_size = int(response.headers.get("content-length") or 0)
-        if declared_size and declared_size > MAX_APK_BYTES:
-            raise ValueError("حجم فایل بیشتر از 100 مگابایت است.")
+        is_zip_name = str(file_name).lower().endswith(".zip")
+        max_download = MAX_ZIP_TOTAL if is_zip_name else MAX_APK_BYTES
+        if declared_size and declared_size > max_download:
+            raise ValueError(f"حجم فایل بیشتر از {max_download // (1024 * 1024)} مگابایت است.")
 
         upload_dir = DATA / "uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
-        safe_suffix = ".zip" if str(file_name).lower().endswith(".zip") else ".apk"
-        apk_path = upload_dir / f"order-{oid}{safe_suffix}"
+        apk_path = upload_dir / f"order-{oid}{'.zip' if is_zip_name else '.apk'}"
         total = 0
+        first_bytes = b""
         with apk_path.open("wb") as out:
             for chunk in response.iter_content(chunk_size=1024 * 256):
                 if not chunk:
                     continue
+                if len(first_bytes) < 16:
+                    first_bytes += chunk[:16 - len(first_bytes)]
                 total += len(chunk)
-                if total > MAX_APK_BYTES:
+                if total > max_download:
                     out.close()
                     apk_path.unlink(missing_ok=True)
-                    raise ValueError("حجم فایل بیشتر از 100 مگابایت است.")
+                    raise ValueError(f"حجم فایل بیشتر از {max_download // (1024 * 1024)} مگابایت است.")
                 out.write(chunk)
+
+        # APK and ZIP files are ZIP containers and begin with the PK signature.
+        if not first_bytes.startswith(b"PK\\x03\\x04"):
+            content_type = response.headers.get("content-type", "نامشخص")
+            preview = repr(first_bytes[:12])
+            apk_path.unlink(missing_ok=True)
+            logging.error(
+                "Rubika download is not a ZIP container: filename=%r content_type=%r bytes=%r",
+                file_name, content_type, preview
+            )
+            raise ValueError(
+                f"روبیکا فایل ZIP واقعی برنگرداند (نوع پاسخ: {content_type}). "
+                "لطفاً فایل را به‌صورت Document و با پسوند .zip ارسال کن."
+            )
 
         report = inspect_apk(apk_path)
         order["status"] = "apk_inspected"
