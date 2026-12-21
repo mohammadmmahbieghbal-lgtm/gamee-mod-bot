@@ -13,8 +13,69 @@ CURRENCY_TERMS = re.compile(
 LIKELY_NAMES = (
     "shared_prefs", "preferences", "save", "saves", "profile",
     "wallet", "currency", "playerdata", "player_data", "config",
-    "globalgamemanagers", "resources.assets", "metadata",
+    "globalgamemanagers", "resources.assets", "sharedassets",
+    "global-metadata.dat", "libil2cpp.so", "assetbundles",
+    "streamingassets", "persistent",
 )
+UNITY_MARKERS = (
+    "globalgamemanagers", "resources.assets", "sharedassets",
+    "global-metadata.dat", "libil2cpp.so", "assetbundles",
+    "streamingassets", "data.unity3d",
+)
+BINARY_SCAN_LIMIT = 20 * 1024 * 1024
+TOTAL_SCAN_LIMIT = 80 * 1024 * 1024
+
+def _inspect_archive(apk):
+    with ZipFile(apk) as zf:
+        infos = zf.infolist()
+        names = [i.filename for i in infos if not i.is_dir()]
+        candidates = [
+            n for n in names
+            if any(term in n.lower() for term in LIKELY_NAMES)
+        ][:30]
+        unity_files = [
+            n for n in names
+            if any(term in n.lower() for term in UNITY_MARKERS)
+        ][:30]
+        string_hits = []
+        binary_hits = []
+        scanned_total = 0
+        for info in infos:
+            if info.is_dir() or info.file_size <= 0:
+                continue
+            name = info.filename.lower()
+            text_file = name.endswith((
+                ".xml", ".json", ".txt", ".ini", ".cfg",
+                ".properties", ".yaml", ".yml"
+            ))
+            likely_binary = (
+                any(term in name for term in UNITY_MARKERS)
+                or name.endswith((".assets", ".asset", ".bytes", ".dat"))
+            )
+            if not text_file and not likely_binary:
+                continue
+            per_file_limit = 2 * 1024 * 1024 if text_file else BINARY_SCAN_LIMIT
+            if info.file_size > per_file_limit:
+                continue
+            if scanned_total + info.file_size > TOTAL_SCAN_LIMIT:
+                break
+            try:
+                data = zf.read(info)
+            except Exception:
+                continue
+            scanned_total += len(data)
+            if CURRENCY_TERMS.search(data):
+                (string_hits if text_file else binary_hits).append(info.filename)
+            if len(string_hits) + len(binary_hits) >= 30:
+                break
+    return {
+        "size": apk.stat().st_size,
+        "entries": len(names),
+        "candidates": candidates,
+        "unity_files": unity_files,
+        "string_hits": string_hits[:15],
+        "binary_hits": binary_hits[:15],
+    }
 
 def _inspect_archive(apk):
     with ZipFile(apk) as zf:
@@ -102,23 +163,28 @@ def inspect_apk(path):
 
 def format_report(report):
     lines = [
-        "🔎 بررسی اولیه فایل انجام شد.",
+        "🔎 بررسی عمیق‌تر و فقط‌خواندنی انجام شد.",
         f"نوع فایل ارسالی: {report['source_format']}",
         f"حجم APK: {report['size'] // (1024 * 1024)} مگابایت",
         f"تعداد فایل‌های داخل APK: {report['entries']}",
     ]
+    if report["unity_files"]:
+        lines.append("\\nفایل‌ها و بخش‌های مرتبط با Unity:")
+        lines.extend("• " + x[:120] for x in report["unity_files"][:10])
     if report["candidates"]:
-        lines.append("\nفایل‌ها/مسیرهای قابل بررسی:")
-        lines.extend("• " + x[:120] for x in report["candidates"][:8])
-    else:
-        lines.append("\nفایل ذخیره یا تنظیمات واضحی با نام شناخته‌شده پیدا نشد.")
+        lines.append("\\nمسیرهای احتمالی ذخیره/تنظیمات:")
+        lines.extend("• " + x[:120] for x in report["candidates"][:10])
     if report["string_hits"]:
-        lines.append("\nفایل‌های متنی دارای واژه‌های مرتبط:")
-        lines.extend("• " + x[:120] for x in report["string_hits"][:8])
-    else:
-        lines.append("\nدر فایل‌های متنی ساده، واژه مشخصی برای پول/سکه پیدا نشد.")
+        lines.append("\\nواژه‌های مرتبط در فایل‌های متنی:")
+        lines.extend("• " + x[:120] for x in report["string_hits"][:10])
+    if report["binary_hits"]:
+        lines.append("\\nفایل‌های باینری که واژه‌های مرتبط در آن‌ها دیده شد:")
+        lines.extend("• " + x[:120] for x in report["binary_hits"][:10])
+    if not report["string_hits"] and not report["binary_hits"]:
+        lines.append("\\nدر محدوده اسکن‌شده واژه‌ای مرتبط با پول/سکه پیدا نشد.")
     lines.append(
-        "\nاین فقط اسکن ساختار است؛ هنوز مقدار پول تغییر نکرده. "
-        "برای تشخیص روش تغییر، باید همین APK و نوع موتور بازی بررسی شود."
+        "\\nاین بررسی فقط نام فایل‌ها و رشته‌های قابل‌خواندن را پیدا می‌کند؛ "
+        "محل واقعی موجودی ممکن است در داده‌های خصوصی برنامه یا سرور باشد "
+        "و از داخل APK به‌تنهایی قابل تعیین نباشد. هیچ مقداری تغییر داده نشده."
     )
-    return "\n".join(lines)
+    return "\\n".join(lines)
