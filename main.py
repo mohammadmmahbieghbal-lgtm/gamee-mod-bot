@@ -54,6 +54,9 @@ def new_order(chat_id):
 
 def handle_text(chat_id, text):
     cid = str(chat_id)
+    if text.strip() == "/id":
+        send(chat_id, f"آیدی عددی شما:\n{cid}")
+        return
     if text in ("/start", "🏠 منوی اصلی"):
         if cid not in state["users"]: state["users"].append(cid); save()
         send(chat_id, "سلام! 🎮\nبه Gamee Mod خوش آمدی.\nبرای ثبت سفارش، گزینه زیر را بزن.", main_menu()); return
