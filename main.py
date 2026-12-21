@@ -136,7 +136,8 @@ def handle_file(chat_id, message):
 
         upload_dir = DATA / "uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
-        apk_path = upload_dir / f"order-{oid}.apk"
+        safe_suffix = ".zip" if str(file_name).lower().endswith(".zip") else ".apk"
+        apk_path = upload_dir / f"order-{oid}{safe_suffix}"
         total = 0
         with apk_path.open("wb") as out:
             for chunk in response.iter_content(chunk_size=1024 * 256):
