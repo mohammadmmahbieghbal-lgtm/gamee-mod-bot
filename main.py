@@ -187,7 +187,7 @@ def handle_file(chat_id, message):
                 out.write(chunk)
 
         # APK and ZIP files are ZIP containers and begin with the PK signature.
-        if not first_bytes.startswith(b"PK\\x03\\x04"):
+        if not first_bytes.startswith(b"PK\x03\x04"):
             content_type = response.headers.get("content-type", "نامشخص")
             preview = repr(first_bytes[:12])
             apk_path.unlink(missing_ok=True)
