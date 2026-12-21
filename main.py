@@ -175,9 +175,9 @@ def handle_callback(chat_id, callback_id):
     elif key == "support":
         state["waiting"][cid] = {"step": "support"}; save(); send(chat_id, "پیامت را برای پشتیبانی بنویس.")
     elif key == "admin_orders" and cid == ADMIN_ID:
-        items = [(k,v) for k,v in state["orders"].items() if v["status"] == "file_received"]
+        items = [(k,v) for k,v in state["orders"].items() if v["status"] in ("file_received", "apk_inspected")]
         lines = [f"#{k} | {v.get('game')} | کاربر: {v['user']} | نوع: {v.get('mod')}" for k,v in items]
-        send(chat_id, "سفارش‌های دریافتی:\n" + ("\n".join(lines) if lines else "سفارش آماده بررسی وجود ندارد."), admin_menu())
+        send(chat_id, "سفارش‌های دریافتی و اسکن‌شده:\n" + ("\n".join(lines) if lines else "سفارش آماده بررسی وجود ندارد."), admin_menu())
 
 def parse_update(update):
     """Parse Rubika Bot API updates (chat_id is on the Update object)."""
