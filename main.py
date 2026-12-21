@@ -33,7 +33,9 @@ def api(method, payload=None):
 
 def send(chat_id, text, keypad=None):
     body = {"chat_id": str(chat_id), "text": text}
-    if keypad: body["chat_keypad"] = keypad
+    if keypad:
+        body["chat_keypad"] = keypad
+        body["chat_keypad_type"] = "New"
     api("sendMessage", body)
 
 def keyboard(rows):
