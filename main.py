@@ -1,0 +1,128 @@
+import os, time, json, logging, threading
+from pathlib import Path
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+TOKEN = os.getenv("RUBIKA_TOKEN", "").strip()
+ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
+API = f"https://botapi.rubika.ir/v3/{TOKEN}"
+DATA = Path("data")
+DATA.mkdir(exist_ok=True)
+STATE_FILE = DATA / "state.json"
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+def load_state():
+    if STATE_FILE.exists():
+        try: return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception: pass
+    return {"offset_id": None, "users": [], "orders": {}, "next_order": 1, "waiting": {}}
+
+state = load_state()
+lock = threading.Lock()
+
+def save():
+    with lock: STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def api(method, payload=None):
+    if not TOKEN: raise RuntimeError("RUBIKA_TOKEN در فایل .env تنظیم نشده است.")
+    r = requests.post(f"{API}/{method}", json=payload or {}, timeout=40)
+    r.raise_for_status(); data = r.json()
+    if data.get("status") != "OK": raise RuntimeError(f"Rubika API {method}: {data}")
+    return data.get("data", {})
+
+def send(chat_id, text, keypad=None):
+    body = {"chat_id": str(chat_id), "text": text}
+    if keypad: body["chat_keypad"] = keypad
+    api("sendMessage", body)
+
+def keyboard(rows):
+    return {"rows": [{"buttons": [{"id": key, "type": "Simple", "button_text": label} for label, key in row]} for row in rows]}
+
+def main_menu():
+    return keyboard([[("🎮 ثبت سفارش مود", "order"), ("📦 سفارش‌های من", "myorders")], [("ℹ️ راهنما", "help"), ("🧑‍💻 پشتیبانی", "support")]])
+
+def admin_menu(): return keyboard([[("📋 سفارش‌های جدید", "admin_orders")], [("🏠 منوی اصلی", "home")]])
+
+def new_order(chat_id):
+    oid = str(state["next_order"]); state["next_order"] += 1
+    state["orders"][oid] = {"user": str(chat_id), "status": "waiting_game", "game": None, "mod": None}
+    state["waiting"][str(chat_id)] = {"step": "game", "order": oid}; save()
+    send(chat_id, f"سفارش #{oid} ثبت شد.\nنام بازی را بفرست؛ سپس نوع تغییر را توضیح بده.", main_menu())
+
+def handle_text(chat_id, text):
+    cid = str(chat_id)
+    if text in ("/start", "🏠 منوی اصلی"):
+        if cid not in state["users"]: state["users"].append(cid); save()
+        send(chat_id, "سلام! 🎮\nبه Gamee Mod خوش آمدی.\nبرای ثبت سفارش، گزینه زیر را بزن.", main_menu()); return
+    if cid == ADMIN_ID and text == "/admin": send(chat_id, "پنل مدیریت", admin_menu()); return
+    waiting = state["waiting"].get(cid)
+    if waiting:
+        order = state["orders"].get(waiting.get("order"))
+        if waiting["step"] == "game" and order:
+            order["game"] = text; waiting["step"] = "mod"; order["status"] = "waiting_mod"; save()
+            send(chat_id, "نوع تغییر موردنظرت را توضیح بده."); return
+        if waiting["step"] == "mod" and order:
+            order["mod"] = text; waiting["step"] = "file"; order["status"] = "waiting_file"; save()
+            send(chat_id, "حالا فایل APK بازی را به‌صورت Document بفرست."); return
+        if waiting["step"] == "support":
+            if ADMIN_ID: send(ADMIN_ID, f"پیام پشتیبانی از {cid}:\n{text}")
+            send(chat_id, "پیامت برای پشتیبانی ارسال شد. ✅", main_menu()); state["waiting"].pop(cid, None); save(); return
+    send(chat_id, "از منوی زیر استفاده کن.", main_menu())
+
+def handle_file(chat_id, message):
+    cid = str(chat_id); waiting = state["waiting"].get(cid)
+    if not waiting or waiting.get("step") != "file":
+        send(chat_id, "برای ارسال فایل، ابتدا یک سفارش جدید ثبت کن.", main_menu()); return
+    oid = waiting["order"]; order = state["orders"][oid]
+    order["status"] = "file_received"; order["incoming_message"] = message
+    state["waiting"].pop(cid, None); save()
+    send(chat_id, f"فایل سفارش #{oid} دریافت شد. ✅\nدر صف بررسی مدیر قرار گرفت.", main_menu())
+    if ADMIN_ID: send(ADMIN_ID, f"فایل جدید برای سفارش #{oid} از کاربر {cid} دریافت شد.\nبرای بررسی، پنل /admin را باز کن.")
+
+def handle_callback(chat_id, callback_id):
+    cid, key = str(chat_id), str(callback_id)
+    if key == "home": send(chat_id, "منوی اصلی", main_menu())
+    elif key == "order": new_order(chat_id)
+    elif key == "myorders":
+        items = [(k,v) for k,v in state["orders"].items() if v["user"] == cid]
+        if not items: send(chat_id, "هنوز سفارشی ثبت نکردی.", main_menu())
+        else: send(chat_id, "سفارش‌های تو:\n" + "\n".join([f"#{k} | {v.get('game') or 'نامشخص'} | {v['status']}" for k,v in items]), main_menu())
+    elif key == "help": send(chat_id, "۱) ثبت سفارش را بزن.\n۲) نام بازی و نوع تغییر را بنویس.\n۳) فایل APK را ارسال کن.\n۴) پس از بررسی مدیر، نتیجه اعلام می‌شود.", main_menu())
+    elif key == "support":
+        state["waiting"][cid] = {"step": "support"}; save(); send(chat_id, "پیامت را برای پشتیبانی بنویس.")
+    elif key == "admin_orders" and cid == ADMIN_ID:
+        items = [(k,v) for k,v in state["orders"].items() if v["status"] == "file_received"]
+        lines = [f"#{k} | {v.get('game')} | کاربر: {v['user']} | نوع: {v.get('mod')}" for k,v in items]
+        send(chat_id, "سفارش‌های دریافتی:\n" + ("\n".join(lines) if lines else "سفارش آماده بررسی وجود ندارد."), admin_menu())
+
+def parse_update(update):
+    typ = update.get("type") or update.get("update_type"); msg = update.get("new_message") or update.get("message") or {}
+    if typ == "NewMessage" or msg:
+        chat_id = msg.get("chat_id") or (msg.get("chat", {}) or {}).get("chat_id")
+        if not chat_id: return
+        txt = msg.get("text", "")
+        if txt: handle_text(chat_id, txt)
+        elif msg.get("file") or msg.get("document") or msg.get("file_id"): handle_file(chat_id, msg)
+    elif typ == "inline_message" or update.get("inline_message"):
+        im = update.get("inline_message") or {}; chat_id = im.get("chat_id"); data = im.get("data") or im.get("button_id")
+        if chat_id and data: handle_callback(chat_id, data)
+
+def run():
+    logging.info("Gamee Mod starting...")
+    while True:
+        try:
+            payload = {"limit": 100}
+            if state.get("offset_id"): payload["offset_id"] = state["offset_id"]
+            result = api("getUpdates", payload)
+            for u in result.get("updates", []):
+                try: parse_update(u)
+                except Exception: logging.exception("Update handling failed")
+            if result.get("next_offset_id"): state["offset_id"] = result["next_offset_id"]; save()
+            if not result.get("updates"): time.sleep(1.5)
+        except KeyboardInterrupt: break
+        except Exception: logging.exception("Polling error"); time.sleep(5)
+
+if __name__ == "__main__":
+    if not TOKEN: raise SystemExit("ابتدا فایل .env را از روی .env.example بساز و RUBIKA_TOKEN را وارد کن.")
+    run()
