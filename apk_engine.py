@@ -32,11 +32,11 @@ CURRENCY_CONTEXT_TERMS = re.compile(
 )
 
 PERSISTENCE_MARKERS = {
-    "Unity persistentDataPath": re.compile(rb"(?i)persistentDataPath|Application\\.persistentDataPath"),
+    "Unity persistentDataPath": re.compile(rb"(?i)persistentDataPath|Application\.persistentDataPath"),
     "Unity PlayerPrefs": re.compile(rb"(?i)PlayerPrefs|PlayerPrefsX"),
-    "Save/load system": re.compile(rb"(?i)SaveGame|SavedGame|SaveData|LoadGame|EasySave|\\bES3\\b"),
+    "Save/load system": re.compile(rb"(?i)SaveGame|SavedGame|SaveData|LoadGame|EasySave|\bES3\b"),
     "Android preferences": re.compile(rb"(?i)SharedPreferences|shared_prefs"),
-    "Database": re.compile(rb"(?i)SQLite|sqlite|\\.db\\b|\\.sqlite\\b"),
+    "Database": re.compile(rb"(?i)SQLite|sqlite|\.db\b|\.sqlite\b"),
     "Serialization": re.compile(rb"(?i)BinaryFormatter|JSONUtility|JsonConvert|protobuf|MessagePack"),
     "Player profile": re.compile(rb"(?i)PlayerData|UserData|ProfileData|PlayerProfile"),
 }
