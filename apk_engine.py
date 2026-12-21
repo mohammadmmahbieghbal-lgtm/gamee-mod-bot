@@ -34,7 +34,7 @@ CURRENCY_CONTEXT_TERMS = re.compile(
 STORAGE_CONTEXT_TERMS = re.compile(
     rb"(?i)(?:PlayerPrefs|persistentDataPath|temporaryCachePath|"
     rb"SaveData|PlayerData|UserData|save.?game|load.?game|"
-    rb"Application\\.persistentDataPath|ES3|EasySave|"
+    rb"Application\.persistentDataPath|ES3|EasySave|"
     rb"SQLite|sqlite|SharedPreferences|BinaryFormatter)"
 )
 
@@ -63,6 +63,7 @@ def _inspect_archive(apk):
         string_hits = []
         binary_hits = []
         currency_contexts = []
+        storage_contexts = []
         scanned_total = 0
         for info in infos:
             if info.is_dir() or info.file_size <= 0:
@@ -112,7 +113,7 @@ def _inspect_archive(apk):
                         currency_contexts.append({"file": info.filename, "text": snippet[:180]})
                     if len(currency_contexts) >= 35:
                         break
-            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35:
+            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35 and len(storage_contexts) >= 30:
                 break
     return {
         "size": apk.stat().st_size,
@@ -122,7 +123,8 @@ def _inspect_archive(apk):
         "config_files": config_files,
         "string_hits": string_hits[:15],
         "binary_hits": binary_hits[:15],
-        "currency_contexts": currency_contexts,\n        "storage_contexts": storage_contexts,
+        "currency_contexts": currency_contexts,
+        "storage_contexts": storage_contexts,
     }
 
 def inspect_apk(path):
