@@ -43,6 +43,16 @@ def _inspect_archive(apk):
             n for n in names
             if any(term in n.lower() for term in UNITY_MARKERS)
         ][:30]
+        config_files = [
+            n for n in names
+            if (
+                n.lower().endswith((".json", ".xml", ".yaml", ".yml", ".manifest", ".bytes"))
+                and any(term in n.lower() for term in (
+                    "config", "gameplay", "streamingassets", "player",
+                    "save", "data", "manifest"
+                ))
+            )
+        ][:25]
         string_hits = []
         binary_hits = []
         currency_contexts = []
@@ -92,6 +102,7 @@ def _inspect_archive(apk):
         "entries": len(names),
         "candidates": candidates,
         "unity_files": unity_files,
+        "config_files": config_files,
         "string_hits": string_hits[:15],
         "binary_hits": binary_hits[:15],
         "currency_contexts": currency_contexts,
@@ -164,6 +175,9 @@ def format_report(report):
     if report["candidates"]:
         lines.append("\nمسیرهای احتمالی ذخیره/تنظیمات:")
         lines.extend("• " + x[:120] for x in report["candidates"][:10])
+    if report.get("config_files"):
+        lines.append("\nفایل‌های پیکربندی و manifest برای بررسی:")
+        lines.extend("• " + x[:120] for x in report["config_files"][:15])
     if report["string_hits"]:
         lines.append("\nواژه‌های مرتبط در فایل‌های متنی:")
         lines.extend("• " + x[:120] for x in report["string_hits"][:10])
