@@ -73,6 +73,22 @@ def handle_text(chat_id, text):
         handle_callback(chat_id, button_texts[text])
         return
     if cid == ADMIN_ID and text == "/admin": send(chat_id, "پنل مدیریت", admin_menu()); return
+    if cid == ADMIN_ID and text.startswith("/rescan "):
+        oid = text.split(maxsplit=1)[1].strip()
+        order = state["orders"].get(oid)
+        if not order or not order.get("apk_path") or not Path(order["apk_path"]).is_file():
+            send(chat_id, f"فایل ذخیره‌شده برای سفارش #{oid} پیدا نشد.")
+            return
+        try:
+            from apk_engine import inspect_apk, format_report
+            report = inspect_apk(order["apk_path"])
+            order["apk_report"] = report
+            save()
+            send(chat_id, f"گزارش دوباره سفارش #{oid}:\\n" + format_report(report), admin_menu())
+        except Exception as exc:
+            logging.exception("Rescan failed for order %s", oid)
+            send(chat_id, f"اسکن دوباره انجام نشد: {str(exc)[:200]}")
+        return
     waiting = state["waiting"].get(cid)
     if waiting:
         order = state["orders"].get(waiting.get("order"))
