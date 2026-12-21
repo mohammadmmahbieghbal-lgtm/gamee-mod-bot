@@ -24,6 +24,12 @@ UNITY_MARKERS = (
 )
 BINARY_SCAN_LIMIT = 20 * 1024 * 1024
 TOTAL_SCAN_LIMIT = 80 * 1024 * 1024
+CURRENCY_CONTEXT_TERMS = re.compile(
+    rb"(?i)(?:soft.?currency|hard.?currency|coin(?:s)?|gold|gem(?:s)?|"
+    rb"cash|money|currency|wallet|balance|diamond(?:s)?|"
+    rb"player.?data|user.?data|save.?data|"
+    rb"\\xd8\\xb3\\xda\\xa9\\xd9\\x87|\\xd9\\xbe\\xd9\\x88\\xd9\x84)"
+)
 
 def _inspect_archive(apk):
     with ZipFile(apk) as zf:
@@ -39,6 +45,7 @@ def _inspect_archive(apk):
         ][:30]
         string_hits = []
         binary_hits = []
+        currency_contexts = []
         scanned_total = 0
         for info in infos:
             if info.is_dir() or info.file_size <= 0:
@@ -66,7 +73,19 @@ def _inspect_archive(apk):
             scanned_total += len(data)
             if CURRENCY_TERMS.search(data):
                 (string_hits if text_file else binary_hits).append(info.filename)
-            if len(string_hits) + len(binary_hits) >= 30:
+
+            if likely_binary or text_file:
+                for match in CURRENCY_CONTEXT_TERMS.finditer(data):
+                    left = max(0, match.start() - 70)
+                    right = min(len(data), match.end() + 90)
+                    raw = data[left:right]
+                    snippet = "".join(chr(b) if 32 <= b < 127 else " " for b in raw)
+                    snippet = " ".join(snippet.split())
+                    if snippet and len(currency_contexts) < 35:
+                        currency_contexts.append({"file": info.filename, "text": snippet[:180]})
+                    if len(currency_contexts) >= 35:
+                        break
+            if len(string_hits) + len(binary_hits) >= 30 and len(currency_contexts) >= 35:
                 break
     return {
         "size": apk.stat().st_size,
@@ -75,6 +94,7 @@ def _inspect_archive(apk):
         "unity_files": unity_files,
         "string_hits": string_hits[:15],
         "binary_hits": binary_hits[:15],
+        "currency_contexts": currency_contexts,
     }
 
 def inspect_apk(path):
@@ -150,6 +170,10 @@ def format_report(report):
     if report["binary_hits"]:
         lines.append("\nفایل‌های باینری که واژه‌های مرتبط در آن‌ها دیده شد:")
         lines.extend("• " + x[:120] for x in report["binary_hits"][:10])
+    if report.get("currency_contexts"):
+        lines.append("\nنمونه رشته‌های قابل‌خواندن اطراف واژه‌های مرتبط:")
+        for item in report["currency_contexts"][:12]:
+            lines.append("• " + item["file"][:75] + " — " + item["text"][:140])
     if not report["string_hits"] and not report["binary_hits"]:
         lines.append("\nدر محدوده اسکن‌شده واژه‌ای مرتبط با پول/سکه پیدا نشد.")
     lines.append(
