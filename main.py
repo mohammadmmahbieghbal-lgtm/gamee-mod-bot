@@ -126,9 +126,26 @@ def handle_file(chat_id, message):
         file_info = api("getFile", {"file_id": file_id})
         download_url = find_nested_value(file_info, {"download_url"})
         if not download_url or not download_url.startswith("https://"):
-            raise RuntimeError("Rubika did not return a valid HTTPS download URL.")
+            logging.error("getFile returned unexpected data; keys=%s", list(file_info.keys()) if isinstance(file_info, dict) else type(file_info).__name__)
+            raise RuntimeError("روبیکا لینک دانلود معتبر نداد. جزئیات در Console ثبت شد.")
 
+        logging.info(
+            "getFile succeeded for order=%s; response_keys=%s; file_id_suffix=%s",
+            oid,
+            list(file_info.keys()) if isinstance(file_info, dict) else type(file_info).__name__,
+            file_id[-6:],
+        )
         response = requests.get(download_url, stream=True, timeout=60)
+        if "application/json" in response.headers.get("content-type", "").lower():
+            body_preview = response.raw.read(1200, decode_content=True).decode("utf-8", errors="replace")
+            logging.error(
+                "Rubika file URL returned JSON: status=%s body=%s",
+                response.status_code, body_preview[:1000]
+            )
+            raise RuntimeError(
+                "سرور دانلود روبیکا به‌جای فایل، پاسخ JSON داد. "
+                "لطفاً متن خطای Console در Wispbyte را برای بررسی بفرست."
+            )
         response.raise_for_status()
         declared_size = int(response.headers.get("content-length") or 0)
         is_zip_name = str(file_name).lower().endswith(".zip")
