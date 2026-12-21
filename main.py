@@ -57,6 +57,18 @@ def handle_text(chat_id, text):
     if text in ("/start", "🏠 منوی اصلی"):
         if cid not in state["users"]: state["users"].append(cid); save()
         send(chat_id, "سلام! 🎮\nبه Gamee Mod خوش آمدی.\nبرای ثبت سفارش، گزینه زیر را بزن.", main_menu()); return
+    # Chat-keypad buttons arrive as ordinary NewMessage text in Rubika.
+    button_texts = {
+        "🎮 ثبت سفارش مود": "order",
+        "📦 سفارش‌های من": "myorders",
+        "ℹ️ راهنما": "help",
+        "🧑‍💻 پشتیبانی": "support",
+        "🏠 منوی اصلی": "home",
+        "📋 سفارش‌های جدید": "admin_orders",
+    }
+    if text in button_texts:
+        handle_callback(chat_id, button_texts[text])
+        return
     if cid == ADMIN_ID and text == "/admin": send(chat_id, "پنل مدیریت", admin_menu()); return
     waiting = state["waiting"].get(cid)
     if waiting:
